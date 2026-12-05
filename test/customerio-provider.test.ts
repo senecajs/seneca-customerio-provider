@@ -1,7 +1,12 @@
 /* Copyright © 2022 Seneca Project Contributors, MIT License. */
 
+import { describe, test, before, after } from 'node:test'
+import assert from 'node:assert/strict'
+import { isDeepStrictEqual } from 'node:util'
+
 import * as Fs from 'fs'
 import * as Http from 'http'
+import * as Path from 'path'
 
 const { RegionEU } = require("customerio-node")
 
@@ -12,7 +17,11 @@ const SenecaMsgTest = require('seneca-msg-test')
 import CustomerioProvider from '../src/customerio-provider'
 import CustomerioProviderDoc from '../src/CustomerioProvider-doc'
 
-const BasicMessages = require('./basic.messages.js')
+// npm test runs this file compiled, from dist-test/test. The fixture files
+// stay in test/.
+const TEST_DIR = Path.join(__dirname, '..', '..', 'test')
+
+const BasicMessages = require(Path.join(TEST_DIR, 'basic.messages.js'))
 
 
 // Live tests call the Customer.io Track API. They need real credentials:
@@ -20,7 +29,7 @@ const BasicMessages = require('./basic.messages.js')
 // variables CUSTOMERIO_SITEID and CUSTOMERIO_APIKEY. Without them the same
 // tests run against a local mock of the Track API, and the env plugin gets
 // dummy values.
-const LIVE = Fs.existsSync(__dirname + '/local-env.js') ||
+const LIVE = Fs.existsSync(TEST_DIR + '/local-env.js') ||
   (!!process.env.CUSTOMERIO_SITEID && !!process.env.CUSTOMERIO_APIKEY)
 
 if (!LIVE) {
@@ -31,13 +40,13 @@ if (!LIVE) {
 
 let mock: MockTrackApi | null = null
 
-beforeAll(async () => {
+before(async () => {
   if (!LIVE) {
     mock = await makeMockTrackApi()
   }
 })
 
-afterAll(async () => {
+after(async () => {
   if (mock) {
     await mock.close()
   }
@@ -47,13 +56,13 @@ afterAll(async () => {
 describe('customerio-provider', () => {
 
   test('happy', async () => {
-    expect(CustomerioProvider).toBeDefined()
-    expect(CustomerioProviderDoc).toBeDefined()
+    assert.notEqual(CustomerioProvider, undefined)
+    assert.notEqual(CustomerioProviderDoc, undefined)
 
     const seneca = await makeSeneca()
 
-    expect(await seneca.post('sys:provider,provider:customerio,get:info'))
-      .toMatchObject({
+    assert.partialDeepStrictEqual(
+      await seneca.post('sys:provider,provider:customerio,get:info'), {
         ok: true,
         name: 'customerio',
       })
@@ -82,7 +91,7 @@ describe('customerio-provider', () => {
 
     p0 = await p0.save$()
 
-    expect(p0).toMatchObject({
+    assert.partialDeepStrictEqual(p0, {
       'entity$': 'provider/customerio/person',
       id: 'p0',
       name: 'Alice',
@@ -91,7 +100,7 @@ describe('customerio-provider', () => {
     })
 
     if (mock) {
-      expect(mock.calls).toContainEqual({
+      assertContains(mock.calls, {
         method: 'PUT',
         url: '/api/v1/customers/p0',
         auth: basicAuth(),
@@ -118,7 +127,7 @@ describe('customerio-provider', () => {
       plan: 'basic',
     }).save$()
 
-    expect(e0).toMatchObject({
+    assert.partialDeepStrictEqual(e0, {
       'entity$': 'provider/customerio/event',
       id: 'e0',
       identity: 'p0',
@@ -127,7 +136,7 @@ describe('customerio-provider', () => {
     })
 
     if (mock) {
-      expect(mock.calls).toContainEqual({
+      assertContains(mock.calls, {
         method: 'POST',
         url: '/api/v1/customers/p0/events',
         auth: basicAuth(),
@@ -154,7 +163,7 @@ async function makeSeneca() {
     .use('@seneca/entity')
     .use('@seneca/env', {
       // debug: true,
-      file: [__dirname + '/local-env.js;?'],
+      file: [TEST_DIR + '/local-env.js;?'],
       var: {
         $CUSTOMERIO_SITEID: String,
         $CUSTOMERIO_APIKEY: String,
@@ -187,6 +196,17 @@ async function makeSeneca() {
     })
 
   return seneca.ready()
+}
+
+
+// What jest's toContainEqual checked: an item of list is deeply equal to
+// the expected item.
+function assertContains(list: any[], item: any) {
+  assert.ok(Array.isArray(list), 'not an array: ' + JSON.stringify(list))
+  assert.ok(
+    list.some((x) => isDeepStrictEqual(x, item)),
+    JSON.stringify(list) + ' does not contain ' + JSON.stringify(item)
+  )
 }
 
 
